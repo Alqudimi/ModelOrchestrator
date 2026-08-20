@@ -1,8 +1,12 @@
+import asyncio
+
 from textual.app import App, ComposeResult
 from textual.containers import Container, Horizontal, Vertical
-from textual.widgets import Header, Footer, Static, ListView, ListItem, Label, Button, DataTable, Input, Log, Tree
 from textual.screen import Screen
-from .engine import DjangoProject, ProjectAnalyzer, SecurityScanner, CommandRunner, SettingsManager, DependencyManager
+from textual.widgets import Button, DataTable, Footer, Header, Input, Label, ListItem, ListView, Log, Static, Tree
+
+from .engine import CommandRunner, DependencyManager, DjangoProject, ProjectAnalyzer, SecurityScanner, SettingsManager
+
 
 class CommandRunnerScreen(Screen):
     def __init__(self, project: DjangoProject):
@@ -321,7 +325,7 @@ class ORMExplorerScreen(Screen):
                 self.offset = 0 # Reset on new run
                 try:
                     self.limit = int(self.query_one("#orm-limit", Input).value or 10)
-                except:
+                except ValueError:
                     self.limit = 10
 
             self.query_one("#lbl-orm-offset", Label).update(f"Offset: {self.offset}")
@@ -337,7 +341,6 @@ class ORMExplorerScreen(Screen):
 
             filter_val = self.query_one("#orm-filter", Input).value
             order_val = self.query_one("#orm-order", Input).value
-            limit_val = self.query_one("#orm-limit", Input).value
 
             log = self.query_one("#orm-log", Log)
 
@@ -348,9 +351,10 @@ model = apps.get_model('{app_label}', '{model_cls}')
 qs = model.objects
 if "{filter_val}":
     try:
-        f = eval("dict(" + "{filter_val}".replace("=", ":") + ")")
+        f = dict(item.split("=", 1) for item in "{filter_val}".split(",") if "=" in item)
         qs = qs.filter(**f)
-    except: pass
+    except Exception:
+        pass
 if "{order_val}": qs = qs.order_by("{order_val}")
 limit = int("{self.limit}")
 offset = int("{self.offset}")
@@ -395,7 +399,8 @@ class SchemaScreen(Screen):
         tree.root.expand()
 
         # We need more info from analyzer for fields
-        os.environ.setdefault("DJANGO_SETTINGS_MODULE", self.project.settings_module)
+        import os as _os
+        _os.environ.setdefault("DJANGO_SETTINGS_MODULE", self.project.settings_module)
         import django
         django.setup()
         from django.apps import apps

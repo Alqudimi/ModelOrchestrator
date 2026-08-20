@@ -1,5 +1,6 @@
 from pathlib import Path
 
+
 def generate_dockerfile(project_name: str, python_version: str = "3.12") -> str:
     return f"""FROM python:{python_version}-slim
 
@@ -22,7 +23,7 @@ def generate_docker_compose(project_name: str) -> str:
     return f"""version: '3.8'
 
 services:
-  web:
+  {project_name}:
     build: .
     volumes:
       - .:/app

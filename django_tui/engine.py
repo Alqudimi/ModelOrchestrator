@@ -1,11 +1,13 @@
-import os
-import sys
-import subprocess
-import asyncio
 import ast
-import libcst as cst
+import asyncio
+import os
+import subprocess
+import sys
 from pathlib import Path
-from typing import List, Optional, Dict, Any, Union
+from typing import Any
+
+import libcst as cst
+
 
 class DjangoProject:
     def __init__(self, root_path: str = "."):
@@ -14,14 +16,14 @@ class DjangoProject:
         self.settings_module = self._find_settings_module()
         self.project_name = self._get_project_name()
 
-    def _find_manage_py(self) -> Optional[Path]:
+    def _find_manage_py(self) -> Path | None:
         for path in [self.root_path] + list(self.root_path.parents):
             manage_py = path / "manage.py"
             if manage_py.exists():
                 return manage_py
         return None
 
-    def _find_settings_module(self) -> Optional[str]:
+    def _find_settings_module(self) -> str | None:
         if not self.manage_py:
             return None
 
@@ -52,7 +54,7 @@ class DjangoProject:
     def is_valid(self) -> bool:
         return self.manage_py is not None and self.manage_py.exists()
 
-    def discover_profiles(self) -> List[str]:
+    def discover_profiles(self) -> list[str]:
         if not self.manage_py: return []
         project_dir = self.manage_py.parent
         settings_dir = project_dir / self.project_name / "settings"
@@ -60,7 +62,7 @@ class DjangoProject:
             return [f.stem for f in settings_dir.glob("*.py") if f.name != "__init__.py"]
         return []
 
-    def get_settings_path(self) -> Optional[Path]:
+    def get_settings_path(self) -> Path | None:
         if not self.settings_module or not self.manage_py:
             return None
 
@@ -151,7 +153,7 @@ class CommandRunner:
         except Exception:
             return "Git not found or not a repo"
 
-    def discover_custom_commands(self) -> List[str]:
+    def discover_custom_commands(self) -> list[str]:
         commands = []
         if not self.project.manage_py:
             return []
@@ -213,14 +215,14 @@ class SettingsManager:
         modified_tree = tree.visit(transformer)
 
         if not transformer.found:
-            new_assign = cst.parse_statement(f"{key} = {repr(value)}\n")
+            new_assign = cst.parse_statement(f"{key} = {value!r}\n")
             modified_tree = modified_tree.with_changes(
                 body=list(modified_tree.body) + [new_assign]
             )
 
         self.settings_path.write_text(modified_tree.code)
 
-    def rename_app(self, old_name: str, new_name: str) -> List[str]:
+    def rename_app(self, old_name: str, new_name: str) -> list[str]:
         logs = []
         if not self.settings_path: return ["Settings path not found"]
 
@@ -237,7 +239,7 @@ class SettingsManager:
             if current_apps and old_name in current_apps:
                 new_apps = [new_name if app == old_name else app for app in current_apps]
                 self.update_setting("INSTALLED_APPS", new_apps)
-                logs.append(f"Updated INSTALLED_APPS in settings.py")
+                logs.append("Updated INSTALLED_APPS in settings.py")
 
             # 2. Rename directory
             old_path.rename(new_path)
@@ -253,6 +255,14 @@ class SettingsManager:
                 logs.append("Updated apps.py name")
 
         except Exception as e:
+            # Rollback: if the directory rename already happened, restore the app to its
+            # original name so the project is not left in a half-renamed state.
+            if not old_path.exists() and new_path.exists():
+                try:
+                    new_path.rename(old_path)
+                    logs.append(f"Rolled back directory rename ({new_name} -> {old_name})")
+                except OSError as rename_err:
+                    logs.append(f"Rollback failed: {rename_err}")
             logs.append(f"Error during rename: {e}")
 
         return logs
@@ -283,7 +293,7 @@ class DependencyManager:
         self.project = project
         self.root = project.root_path
 
-    async def get_packages(self) -> List[Dict[str, str]]:
+    async def get_packages(self) -> list[dict[str, str]]:
         cmd = [sys.executable, "-m", "pip", "list", "--format=json"]
         process = await asyncio.create_subprocess_exec(
             *cmd,
@@ -326,7 +336,7 @@ class ProjectAnalyzer:
     def __init__(self, project: DjangoProject):
         self.project = project
 
-    def get_project_structure(self) -> Dict[str, Any]:
+    def get_project_structure(self) -> dict[str, Any]:
         structure = {
             "apps": [],
             "models_count": 0,
@@ -342,7 +352,6 @@ class ProjectAnalyzer:
             django.setup()
 
             from django.apps import apps
-            from django.conf import settings
 
             structure["django_version"] = django.get_version()
 
@@ -373,7 +382,7 @@ class ProjectAnalyzer:
 
         return structure
 
-    def check_circular_dependencies(self) -> List[str]:
+    def check_circular_dependencies(self) -> list[str]:
         # Very basic check using model relations
         circular = []
         try:
@@ -417,7 +426,7 @@ class SecurityScanner:
         self.project = project
         self.manager = SettingsManager(project)
 
-    def scan(self) -> Dict[str, Any]:
+    def scan(self) -> dict[str, Any]:
         report = {
             "score": 100,
             "findings": []
@@ -459,23 +468,31 @@ class Plugin:
 
 class PluginManager:
     def __init__(self):
-        self.plugins: List[Plugin] = []
-        self.hooks: Dict[str, List[Any]] = {}
+        self.plugins: list[Plugin] = []
+        self.hooks: dict[str, list[Any]] = {}
 
     def register(self, plugin: Plugin):
         self.plugins.append(plugin)
         print(f"Registered plugin: {plugin.name}")
 
     async def emit(self, event: str, **kwargs):
+        # Emit to each plugin independently: a misbehaving plugin must not prevent
+        # the remaining plugins (and hooks) from running.
         for plugin in self.plugins:
-            await plugin.on_event(event, **kwargs)
+            try:
+                await plugin.on_event(event, **kwargs)
+            except Exception as exc:
+                print(f"Plugin {plugin.name!r} raised during {event!r}: {exc}")
 
         if event in self.hooks:
             for hook in self.hooks[event]:
-                if asyncio.iscoroutinefunction(hook):
-                    await hook(**kwargs)
-                else:
-                    hook(**kwargs)
+                try:
+                    if asyncio.iscoroutinefunction(hook):
+                        await hook(**kwargs)
+                    else:
+                        hook(**kwargs)
+                except Exception as exc:
+                    print(f"Hook for {event!r} raised: {exc}")
 
     def add_hook(self, event: str, callback: Any):
         if event not in self.hooks:

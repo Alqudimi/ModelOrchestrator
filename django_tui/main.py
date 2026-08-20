@@ -1,8 +1,10 @@
 import argparse
-import sys
 import asyncio
-from .ui import DjangoTUI
+import sys
+
 from .engine import DjangoProject, SecurityScanner
+from .ui import DjangoTUI
+
 
 def main():
     parser = argparse.ArgumentParser(description="Django TUI - Comprehensive Management Tool")
