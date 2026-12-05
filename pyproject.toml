@@ -1,0 +1,40 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "django-tui"
+version = "0.1.0"
+description = "A comprehensive TUI management tool for Django projects"
+requires-python = ">=3.11"
+dependencies = [
+    "textual",
+    "rich",
+    "libcst",
+    "pip-audit",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "pytest-cov",
+    "pytest-asyncio",
+    "ruff",
+    "django",
+]
+
+[project.scripts]
+django-tui = "django_tui.main:main"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+ignore = ["E501", "BLE001", "S110", "C414", "SIM102", "RUF012"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["PLW1510"]
